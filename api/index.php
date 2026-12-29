@@ -206,6 +206,7 @@ function tratar(string $a, array $p) {
       return ['ok' => true];
 
     case 'sessao':
+      db(); // sem base ligada, a admin avisa logo
       $u = utilizador();
       return ['user' => $u ? perfil($u) : null, 'max_file' => limite_envio()];
     case 'entrar':
