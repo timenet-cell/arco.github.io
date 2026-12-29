@@ -26,7 +26,11 @@ function db(): PDO {
   static $pdo = null;
   if ($pdo) return $pdo;
   if (cfg('db_name') === '' || cfg('db_user') === '') throw new Erro('Falta preencher o ficheiro api/config.php.', 503, 'config');
-  $pdo = new PDO('mysql:host=' . cfg('db_host') . ';dbname=' . cfg('db_name') . ';charset=utf8mb4', cfg('db_user'), cfg('db_pass'), [
+  // aceita «servidor», «servidor:3307» ou «servidor:/caminho/mysql.sock», como o DB_HOST do WordPress
+  $h = explode(':', cfg('db_host'), 2);
+  $onde = 'host=' . $h[0];
+  if (($h[1] ?? '') !== '') $onde = $h[1][0] === '/' ? 'unix_socket=' . $h[1] : $onde . ';port=' . (int)$h[1];
+  $pdo = new PDO('mysql:' . $onde . ';dbname=' . cfg('db_name') . ';charset=utf8mb4', cfg('db_user'), cfg('db_pass'), [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     PDO::ATTR_EMULATE_PREPARES => false,
