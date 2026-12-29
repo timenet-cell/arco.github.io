@@ -3,8 +3,8 @@
 // Cada pedido confirma primeiro que quem chama é gestor.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
-const ORIGINS = ['https://timenet-cell.github.io'];
-const REDIRECT = 'https://timenet-cell.github.io/arco.github.io/admin/';
+const ORIGINS = ['https://arcoestudios.pt', 'https://www.arcoestudios.pt', 'https://timenet-cell.github.io'];
+const REDIRECT = 'https://arcoestudios.pt/admin/';
 const MAX = 10;
 
 function cors(origin: string | null) {
