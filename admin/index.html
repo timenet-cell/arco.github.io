@@ -135,7 +135,7 @@ section.block>.label{margin-bottom:20px}
   <div class="login-box">
     <a class="logo" href="../index.html"><svg viewBox="0 0 200 150" aria-hidden="true"><use href="#anel" fill="#C8432B"/></svg><span><b>ARCO</b><small>Collectivo Criativo</small></span></a>
     <div><p class="caps mut" style="margin:0 0 12px">Área reservada</p><h1 id="login-title">Entrar</h1></div>
-    <div id="login-cfg" class="msg warn" hidden>Falta ligar ao Supabase: preencher o ficheiro arco-config.js. Até lá pode ver a admin em modo demonstração (nada é gravado).</div>
+    <div id="login-cfg" class="msg warn" hidden>A base de dados não está ligada: confirme o api/config.php e abra api/instalar.php no alojamento. Até lá pode ver a admin em modo demonstração (nada é gravado).</div>
     <form id="login-form" novalidate>
       <div class="field"><label for="l-email">Email</label><input id="l-email" type="email" autocomplete="username" required></div>
       <div class="field"><label for="l-pass">Password</label><input id="l-pass" type="password" autocomplete="current-password" required></div>
@@ -181,21 +181,17 @@ section.block>.label{margin-bottom:20px}
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../arco-config.js"></script>
+<script src="../arco-api.js"></script>
 <script>
 (function () {
 'use strict';
-var C = window.ARCO_CONFIG || {};
-var sb = null, DEMO = false, ME = '', ROLE = { role: null, artist_id: null };
-var HASHQ = new URLSearchParams(location.hash.slice(1));
-var AUTH_LINK = HASHQ.get('access_token') ? (HASHQ.get('type') || 'magiclink') : null;   // invite | recovery
-var AUTH_ERR = HASHQ.get('error_description');
-var ADMIN_URL = location.origin + location.pathname;
-try { if (C.SUPABASE_URL && C.SUPABASE_KEY && window.supabase) sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY); } catch (e) { sb = null; }
+var API = window.ARCO, DEMO = false, ME = '', ROLE = { role: null, artist_id: null };
+// link recebido por email: #convite=… ou #recuperar=…
+var LINK = (location.hash.match(/^#(convite|recuperar)=([0-9a-f]{64})$/) || []).slice(1);
 
 var MESES = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
-var MAX_FILE = 25 * 1024 * 1024, HEAVY_WEB = 1024 * 1024;
+var MAX_FILE = 25 * 1024 * 1024, // baixa se o alojamento aceitar menos
+     HEAVY_WEB = 1024 * 1024;
 var TEXTS = [
   ['home_kicker','Home · linha por cima do título','Colectivo de artistas · [Cidade]'],
   ['home_intro','Home · frase de apresentação','[Uma frase sobre o colectivo: quem são, o que fazem juntos.]'],
@@ -259,7 +255,7 @@ function head(kicker, title, intro, actions) {
 }
 function deco() { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 200 150'); s.setAttribute('class', 'deco'); s.setAttribute('aria-hidden', 'true'); var u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#anel'); u.setAttribute('fill', '#C8432B'); s.appendChild(u); return s; }
 
-/* ── dados: Supabase ou demonstração em memória ── */
+/* ── dados: API do alojamento ou demonstração em memória ── */
 var MEM = null;
 function demoData() {
   var a1 = 'd-a1', a2 = 'd-a2', a3 = 'd-a3', y = new Date().getFullYear();
@@ -287,9 +283,10 @@ function demoData() {
 }
 var DB = {
   list: function (t, order, asc) {
-    if (DEMO) { var r = MEM[t].slice(); if (order) r.sort(function (a, b) { return (a[order] > b[order] ? 1 : a[order] < b[order] ? -1 : 0) * (asc === false ? -1 : 1); }); return Promise.resolve(JSON.parse(JSON.stringify(r))); }
-    var q = sb.from(t).select('*'); if (order) q = q.order(order, { ascending: asc !== false });
-    return q.then(function (r) { if (r.error) throw r.error; return r.data; });
+    return (DEMO ? Promise.resolve(JSON.parse(JSON.stringify(MEM[t]))) : API.call('listar', { table: t })).then(function (r) {
+      if (order) r.sort(function (a, b) { return (a[order] > b[order] ? 1 : a[order] < b[order] ? -1 : 0) * (asc === false ? -1 : 1); });
+      return r;
+    });
   },
   save: function (t, row, key) {
     key = key || 'id';
@@ -300,34 +297,23 @@ var DB = {
       if (i >= 0) MEM[t][i] = Object.assign(MEM[t][i], row); else MEM[t].push(row);
       return Promise.resolve(row);
     }
-    var body = Object.assign({}, row);
-    if (key === 'id' && body.id && t !== 'instagram_posts') {
-      var id = body.id; delete body.id;
-      return sb.from(t).update(body).eq('id', id).select().single().then(function (r) { if (r.error) throw r.error; return r.data; });
-    }
-    if (key === 'id' && !body.id) delete body.id;
-    return sb.from(t).upsert(body, { onConflict: key }).select().single().then(function (r) { if (r.error) throw r.error; return r.data; });
+    return API.call('gravar', { table: t, rows: [row] }).then(function (r) { return r[0]; });
   },
   saveMany: function (t, rows, key) {
     if (DEMO) { rows.forEach(function (r) { DB.save(t, r, key); }); return Promise.resolve(); }
-    return sb.from(t).upsert(rows, { onConflict: key }).then(function (r) { if (r.error) throw r.error; });
+    return API.call('gravar', { table: t, rows: rows });
   },
   remove: function (t, id) {
     if (DEMO) { MEM[t] = MEM[t].filter(function (x) { return x.id !== id; }); return Promise.resolve(); }
-    return sb.from(t).delete().eq('id', id).then(function (r) { if (r.error) throw r.error; });
+    return API.call('apagar', { table: t, id: id });
   },
   upload: function (file, folder) {
-    if (file.size > MAX_FILE) return Promise.reject(new Error('Ficheiro com ' + fmtSize(file.size) + '. O máximo é 25 MB.'));
+    if (file.size > MAX_FILE) return Promise.reject(new Error('Ficheiro com ' + fmtSize(file.size) + '. O máximo é ' + fmtSize(MAX_FILE) + '.'));
     if (DEMO) return Promise.resolve(URL.createObjectURL(file));
-    var name = Date.now() + '-' + slugify(file.name.replace(/\.[^.]+$/, '')) + (file.name.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase();
-    var path = folder + '/' + name;
-    return sb.storage.from('arco').upload(path, file, { cacheControl: '31536000', upsert: false }).then(function (r) {
-      if (r.error) throw r.error;
-      return sb.storage.from('arco').getPublicUrl(path).data.publicUrl;
-    });
+    return API.enviar(file, folder).then(function (r) { return r.url; });
   }
 };
-function fail(e) { console.error(e); toast('Não foi possível gravar: ' + (e && e.message ? e.message : 'erro desconhecido'), 'err'); }
+function fail(e) { if (expirou(e)) return; console.error(e); toast('Não foi possível gravar: ' + (e && e.message ? e.message : 'erro desconhecido'), 'err'); }
 
 /* ── botão de envio de ficheiro reutilizável ── */
 function uploader(text, accept, folder, onUrl, opts) {
@@ -568,7 +554,7 @@ function vInstagram() {
     var url = inp('ig-url', '', 'url', 'https://www.instagram.com/p/…'), img = '';
     var prev = h('span', { class: 'thumb', style: { width: '96px', height: '96px' } });
     render([
-      head('Social', 'Instagram', 'O site mostra estes posts. A sincronização automática com o Instagram liga-se depois do Supabase; até lá pode adicionar posts à mão.'),
+      head('Social', 'Instagram', 'O site mostra estes posts. A sincronização automática com o Instagram ainda não existe; por agora pode adicionar posts à mão.'),
       h('section', { class: 'panel' }, label('+', 'Adicionar post'),
         h('div', { class: 'rep-item', style: { marginTop: '20px', background: 'transparent', padding: 0 } }, prev,
           h('div', { class: 'grid' }, field('Link do post', url), h('div', { class: 'field' }, h('span', { class: 'caps', style: { fontSize: '12px' }, text: 'Imagem' }), uploader('Enviar imagem', 'image/*', 'instagram', function (u) { img = u; prev.style.backgroundImage = bg(u); }, { web: true }))),
@@ -614,18 +600,20 @@ function equipa(body) {
     if (body.action === 'remove') MEM.members = MEM.members.filter(function (m) { return m.user_id !== body.user_id; });
     return Promise.resolve({ ok: true });
   }
-  return sb.functions.invoke('equipa', { body: body }).then(function (r) {
-    if (r.error) {
-      var ctx = r.error.context;
-      if (ctx && ctx.json) return ctx.json().then(function (j) { throw new Error(j.error || r.error.message); }, function () { throw r.error; });
-      throw r.error;
-    }
-    if (r.data && r.data.error) throw new Error(r.data.error);
-    return r.data;
-  });
+  return API.call('equipa', body);
+}
+// O link também aparece ao gestor: se o email não chegar, pode enviá-lo por outra via.
+function mostrarLink(email, r) {
+  if (DEMO || !r.link) { toast('Link enviado para ' + email + '.'); return; }
+  var i = inp('q-link', r.link); i.readOnly = true; i.addEventListener('focus', function () { i.select(); });
+  var box = h('section', { class: 'panel', id: 'q-link-box', style: { marginBottom: '32px' } }, label('↗', 'Link para ' + email),
+    h('p', { class: r.enviado ? '' : 'msg warn', text: r.enviado ? 'Email enviado. Se não chegar (veja o spam), envie este link à pessoa por mensagem:' : 'O alojamento não conseguiu enviar o email. Envie este link à pessoa por mensagem:' }), i,
+    h('div', { class: 'bar-actions', style: { marginTop: '12px' } }, h('button', { class: 'btn sm', type: 'button', text: 'Copiar link', onclick: function () { i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(function () { toast('Copiado.'); }, function () { document.execCommand('copy'); toast('Copiado.'); }); } })));
+  var old = $('#q-link-box'); if (old) old.remove();
+  main.querySelector('.head').after(box); window.scrollTo(0, 0);
 }
 function vEquipa() {
-  Promise.all([equipa({ action: 'list' }), DB.list('artists', 'sort')]).then(function (r) {
+  return Promise.all([equipa({ action: 'list' }), DB.list('artists', 'sort')]).then(function (r) {
     var M = r[0].members || [], MAX = r[0].max || 10, A = r[1];
     var byId = {}; A.forEach(function (a) { byId[a.id] = a; });
     var usedArtist = {}; M.forEach(function (m) { if (m.artist_id) usedArtist[m.artist_id] = 1; });
@@ -642,7 +630,7 @@ function vEquipa() {
       if (role.value === 'artista' && !art.value) { toast('Crie primeiro o artista em «Artistas».', 'err'); return; }
       inviteBtn.disabled = true;
       equipa({ action: 'invite', email: e, role: role.value, artist_id: role.value === 'artista' ? art.value : null })
-        .then(function () { toast('Convite enviado para ' + e + '.'); vEquipa(); })
+        .then(function (r) { return vEquipa().then(function () { mostrarLink(e, r); }); })
         .catch(function (x) { toast(x.message || 'Falhou o convite.', 'err'); inviteBtn.disabled = false; });
     } });
     render([
@@ -669,7 +657,7 @@ function vEquipa() {
               h('span', { class: 'mut', text: (m.role === 'artista' ? (a ? a.name : 'Artista removido') + ' · ' : '') + (m.confirmed ? (m.last_sign_in_at ? 'Último acesso ' + new Date(m.last_sign_in_at).toLocaleDateString('pt-PT') : 'Activo') : 'Convite por aceitar') })),
             sel,
             self ? null : h('span', { class: 'bar-actions' },
-              h('button', { class: 'btn sm', type: 'button', text: 'Reenviar link', onclick: function () { equipa({ action: 'resend', user_id: m.user_id }).then(function () { toast('Link enviado para ' + m.email + '.'); }).catch(function (x) { toast(x.message, 'err'); }); } }),
+              h('button', { class: 'btn sm', type: 'button', text: 'Reenviar link', onclick: function () { equipa({ action: 'resend', user_id: m.user_id }).then(function (r) { mostrarLink(m.email, r); }).catch(function (x) { toast(x.message, 'err'); }); } }),
               h('button', { class: 'btn sm danger', type: 'button', text: 'Remover', onclick: function () {
                 if (!confirm('Remover o acesso de ' + m.email + '? A conta é apagada; o artista e o presskit ficam no site.')) return;
                 equipa({ action: 'remove', user_id: m.user_id }).then(function () { toast('Removido.'); vEquipa(); }).catch(function (x) { toast(x.message, 'err'); });
@@ -677,12 +665,13 @@ function vEquipa() {
         })))
     ]);
   }).catch(function (e) {
+    if (expirou(e)) return;
     console.error(e);
-    render([head('Equipa', 'Equipa', null), h('div', { class: 'msg err', text: 'Não foi possível falar com a função «equipa» no Supabase: ' + (e.message || 'erro') + '.' }), h('div', { style: { marginTop: '16px' } }, h('button', { class: 'btn', type: 'button', text: 'Tentar de novo', onclick: vEquipa }))]);
+    render([head('Equipa', 'Equipa', null), h('div', { class: 'msg err', text: 'Não foi possível ler a equipa: ' + (e.message || 'erro') + '.' }), h('div', { style: { marginTop: '16px' } }, h('button', { class: 'btn', type: 'button', text: 'Tentar de novo', onclick: vEquipa }))]);
   });
 }
 
-function loadFail(e) { console.error(e); render([head('Erro', 'Sem ligação', 'Não foi possível ler a base de dados. Verifique a ligação e tente de novo.', h('button', { class: 'btn', type: 'button', text: 'Tentar de novo', onclick: route }))]); }
+function loadFail(e) { if (expirou(e)) return; console.error(e); render([head('Erro', 'Sem ligação', 'Não foi possível ler a base de dados. Verifique a ligação e tente de novo.', h('button', { class: 'btn', type: 'button', text: 'Tentar de novo', onclick: route }))]); }
 
 function counts() {
   if (!isG()) return;
@@ -701,10 +690,12 @@ function route() {
 }
 
 /* ── sessão ── */
+var SEM_BASE = false;
+function expirou(e) { if (DEMO || !e || e.status !== 401) return false; ROLE = { role: null, artist_id: null }; showLogin(e.message); return true; }
 function showLogin(msg) {
   $('#v-app').hidden = true; $('#v-login').hidden = false;
   $('#login-form').hidden = false; $('#pass-form').hidden = true; $('#login-title').textContent = 'Entrar';
-  $('#login-cfg').hidden = !!sb; $('#demo-btn').hidden = !!sb;
+  $('#login-cfg').hidden = !SEM_BASE; $('#demo-btn').hidden = !SEM_BASE;
   var m = $('#login-msg'); m.className = 'msg err'; m.hidden = !msg; m.textContent = msg || '';
 }
 function showApp(email) {
@@ -714,22 +705,21 @@ function showApp(email) {
   window.removeEventListener('hashchange', route); window.addEventListener('hashchange', route);
   route(); counts();
 }
-function checkAdmin(session) {
-  if (!session) { showLogin(AUTH_ERR ? 'O link já não é válido. Peça um novo em «Esqueci-me da password».' : null); return; }
-  if (AUTH_LINK) { showSetPassword(); return; }
-  sb.rpc('my_role').then(function (r) {
-    var d = r.data;
-    if (r.error || !d || !d.role || (d.role === 'artista' && !d.artist_id)) { sb.auth.signOut(); showLogin('Esta conta não tem acesso à administração.'); return; }
-    ROLE = { role: d.role, artist_id: d.artist_id };
-    showApp(session.user.email);
-  }, function () { showLogin('Sem ligação. Tente de novo.'); });
+function entrar() {
+  return API.call('sessao').then(function (r) {
+    SEM_BASE = false; if (r.max_file) MAX_FILE = Math.min(MAX_FILE, r.max_file);
+    if (LINK.length) { showSetPassword(); return; }
+    if (!r.user) { showLogin(); return; }
+    ROLE = { role: r.user.role, artist_id: r.user.artist_id };
+    showApp(r.user.email);
+  }, function (e) { SEM_BASE = true; showLogin(e.tipo === 'config' ? null : e.message); });
 }
 function showSetPassword() {
   $('#v-app').hidden = true; $('#v-login').hidden = false;
   $('#login-form').hidden = true; $('#pass-form').hidden = false; $('#login-cfg').hidden = true;
-  $('#login-title').textContent = AUTH_LINK === 'recovery' ? 'Nova password' : 'Bem-vindo';
-  $('#pass-intro').textContent = AUTH_LINK === 'recovery' ? 'Escolha uma password nova.' : 'Foi convidado para a admin do ARCO. Escolha a sua password para entrar.';
-  history.replaceState(null, '', ADMIN_URL);
+  $('#login-title').textContent = LINK[0] === 'recuperar' ? 'Nova password' : 'Bem-vindo';
+  $('#pass-intro').textContent = LINK[0] === 'recuperar' ? 'Escolha uma password nova.' : 'Foi convidado para a admin do ARCO. Escolha a sua password para entrar.';
+  history.replaceState(null, '', location.pathname);
 }
 $('#pass-form').addEventListener('submit', function (e) {
   e.preventDefault();
@@ -738,38 +728,33 @@ $('#pass-form').addEventListener('submit', function (e) {
   if (a.length < 10) { err('A password tem de ter pelo menos 10 caracteres.'); return; }
   if (a !== b) { err('As duas passwords não são iguais.'); return; }
   var btn = this.querySelector('button[type=submit]'); btn.disabled = true;
-  sb.auth.updateUser({ password: a }).then(function (r) {
-    if (r.error) { err(r.error.message); return; }
-    AUTH_LINK = null; m.hidden = true; toast('Password guardada.');
-    sb.auth.getSession().then(function (s) { checkAdmin(s.data.session); });
-  }).catch(function () { err('Sem ligação. Tente de novo.'); }).then(function () { btn.disabled = false; });
+  API.call('password', { token: LINK[1], password: a }).then(function () {
+    LINK = []; m.hidden = true; toast('Password guardada.');
+    return entrar();
+  }).catch(function (x) { err(x.message); }).then(function () { btn.disabled = false; });
 });
 $('#forgot').addEventListener('click', function () {
-  if (!sb) { showLogin('A ligação ao Supabase ainda não está configurada.'); return; }
   var e = $('#l-email').value.trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { showLogin('Escreva primeiro o seu email no campo acima.'); $('#l-email').focus(); return; }
-  sb.auth.resetPasswordForEmail(e, { redirectTo: ADMIN_URL }).then(function () {
-    var m = $('#login-msg'); m.hidden = false; m.className = 'msg ok'; m.textContent = 'Se o email tiver acesso, recebe um link para escolher uma password nova.';
-  });
+  API.call('esqueci', { email: e }).then(function () {
+    var m = $('#login-msg'); m.hidden = false; m.className = 'msg ok'; m.textContent = 'Se o email tiver acesso, recebe um link para escolher uma password nova. Se não chegar, veja o spam ou peça o link ao gestor.';
+  }).catch(function (x) { showLogin(x.message); });
 });
 $('#login-form').addEventListener('submit', function (e) {
   e.preventDefault();
-  if (!sb) { showLogin('A ligação ao Supabase ainda não está configurada.'); return; }
   var b = this.querySelector('button[type=submit]'); b.disabled = true;
-  sb.auth.signInWithPassword({ email: $('#l-email').value.trim(), password: $('#l-pass').value }).then(function (r) {
-    if (r.error) { showLogin('Email ou password errados.'); return; }
-    checkAdmin(r.data.session);
-  }).catch(function () { showLogin('Sem ligação. Tente de novo.'); }).then(function () { b.disabled = false; });
+  API.call('entrar', { email: $('#l-email').value.trim(), password: $('#l-pass').value }).then(function () {
+    $('#l-pass').value = ''; return entrar();
+  }).catch(function (x) { showLogin(x.message); }).then(function () { b.disabled = false; });
 });
 $('#demo-btn').addEventListener('click', function () { DEMO = true; MEM = demoData(); ROLE = { role: 'gestor', artist_id: null }; showApp('demonstração'); });
 $('#logout').addEventListener('click', function () {
   ROLE = { role: null, artist_id: null };
   if (DEMO) { DEMO = false; MEM = null; showLogin(); return; }
-  sb.auth.signOut().then(function () { showLogin(); });
+  API.call('sair').then(function () { showLogin(); }, fail);
 });
 
-if (sb) sb.auth.getSession().then(function (r) { checkAdmin(r.data.session); }).catch(function () { showLogin(); });
-else showLogin();
+entrar();
 })();
 </script>
 </body>

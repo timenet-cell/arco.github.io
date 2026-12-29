@@ -1,23 +1,23 @@
 # ARCO – Collectivo Criativo · site
 
-Site estático (GitHub Pages) + Supabase para os conteúdos e a admin.
+Site estático + API em PHP/MySQL, tudo no alojamento de `arcoestudios.pt`. Precisa de PHP 7.4+ e MySQL/MariaDB.
 
 - Site: `index.html`, `artistas.html`, `artista.html?a=<slug>`, `agenda.html`, `social.html`, `contacto.html`
-- Admin: `admin/` (login Supabase; só entra quem estiver em `public.admins`)
-- `arco-config.js` — único sítio com o URL e a chave **anon** do Supabase (site e admin usam o mesmo)
-- `arco.js` — lê a base e preenche o site. **Reserva:** se a base não responder (sem config, erro ou mais de 8 s) o site mostra o conteúdo embutido no HTML.
-- `supabase/001_arco.sql` — tabelas, regras de segurança (RLS), bucket de ficheiros
+- Admin: `admin/` · papéis **gestor** (tudo) e **artista** (só o seu presskit e as suas datas), máx. 10 utilizadores
+- `api/` — `index.php` (pedidos e permissões), `lib.php` (base, sessões, email), `instalar.php` (instalação e recuperação do gestor)
+- `arco-api.js` — ligação do site e da admin à API · `arco.js` — preenche o site. **Reserva:** se a API não responder em 8 s, fica o conteúdo embutido no HTML.
+- `ficheiros/` — fotos e documentos enviados pela admin
 
-## Supabase (projecto ARCO, conta própria)
+## Instalar
 
-Já feito: `001_arco.sql` + `002_equipa.sql` corridos, função `equipa` publicada (código em `supabase/functions/equipa`), URLs de autenticação apontadas para `/admin/`, `arco-config.js` preenchido.
+1. Criar a base de dados MySQL no painel do alojamento.
+2. Carregar os ficheiros para a pasta pública (incluindo os `.htaccess` de `api/` e `ficheiros/`).
+3. Copiar `api/config.exemplo.php` para `api/config.php` e preencher. **Nunca pôr o `config.php` no GitHub.**
+4. Abrir `/api/instalar.php`, criar o gestor e entrar em `/admin/`.
 
-- Papéis: **gestor** (tudo + Equipa) e **artista** (só o seu presskit e as suas datas). Máx. 10 utilizadores (trava na base e na função).
-- Convites: Admin → Equipa. A pessoa recebe email, escolhe a password e entra.
-- Esqueceu a password: botão no ecrã de entrada.
+Perdeu-se a password do gestor: abrir outra vez `/api/instalar.php` (pede a password da base de dados).
 
-## Notas
+## Actualizar
 
-- Fotos: versão web até ~500 KB para mostrar; alta resolução até 25 MB para descarregar (ou link externo).
-- Instagram: por agora os posts são adicionados na admin. A sincronização automática fica para uma Edge Function do Supabase (a fazer).
-- Formulário de contacto: grava em `messages`; aparece em Admin → Mensagens.
+Carregar os ficheiros novos por cima. Não apagar `api/config.php` nem `ficheiros/`.
+Cópias de segurança: a base de dados **e** a pasta `ficheiros/`.

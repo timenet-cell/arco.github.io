@@ -1,16 +1,8 @@
-// ARCO · leitura dos conteúdos do Supabase para o site público.
-// Regra de reserva: o HTML já traz conteúdo embutido. Se a base não responder (sem config, sem rede,
+// ARCO · leitura dos conteúdos da base (api/) para o site público.
+// Regra de reserva: o HTML já traz conteúdo embutido. Se a base não responder (sem instalação, sem rede,
 // erro ou mais de 8 s), NADA é substituído e o site fica como está.
 (function () {
   'use strict';
-  var C = window.ARCO_CONFIG || {};
-  var sb = null;
-  try {
-    if (C.SUPABASE_URL && C.SUPABASE_KEY && window.supabase && window.supabase.createClient) {
-      sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: { persistSession: false } });
-    }
-  } catch (e) { sb = null; }
-
   var MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
   var MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -139,11 +131,6 @@
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms || 8000); })]);
   }
-  function q(builder) {
-    if (!sb) return Promise.resolve(null);
-    return withTimeout(builder).then(function (r) { return r && !r.error && Array.isArray(r.data) ? r.data : null; }, function () { return null; });
-  }
-
   function eventRow(e, artistsById) {
     var d = new Date(e.date + 'T12:00:00'), a = artistsById[e.artist_id] || {};
     return {
@@ -265,35 +252,24 @@
       var v = function (id) { var el = form.querySelector('#' + id); return el ? el.value.trim() : ''; };
       var kind = v('f-tipo');
       var say = function (t) { if (st) st.textContent = t; };
-      if (!sb) { say('O envio não está disponível neste momento. Escreva-nos por email (ver acima).'); return; }
       var btn = form.querySelector('button[type="submit"]'); if (btn) btn.disabled = true;
       say('A enviar…');
-      withTimeout(sb.from('messages').insert({
+      withTimeout(window.ARCO.call('contacto', {
         kind: ['Booking', 'Press', 'Outro'].indexOf(kind) >= 0 ? kind : 'Outro',
         artist: v('f-art'), name: v('f-nome'), email: v('f-mail'),
         event_date: v('f-data') || null, place: v('f-local'), body: v('f-msg'),
-      })).then(function (r) {
-        if (r && r.error) throw r.error;
+      }), 20000).then(function () {
         form.reset(); say('Pedido enviado. Obrigado — respondemos em breve.');
-      }).catch(function () {
-        say('Não foi possível enviar. Tente de novo ou escreva-nos por email (ver acima).');
+      }).catch(function (e) {
+        say(e && e.status >= 400 && e.status < 500 && e.tipo === '' ? e.message : 'Não foi possível enviar. Tente de novo ou escreva-nos por email (ver acima).');
       }).then(function () { if (btn) btn.disabled = false; });
     });
   }
 
   hideDeadLinks();
 
-  var today = new Date(); today.setHours(0, 0, 0, 0);
-  var iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-
-  Promise.all([
-    q(sb && sb.from('site_texts').select('key, value')),
-    q(sb && sb.from('settings').select('key, value')),
-    q(sb && sb.from('artists').select('*').eq('visible', true).order('sort').order('name')),
-    q(sb && sb.from('events').select('*').eq('visible', true).gte('date', iso).order('date')),
-    q(sb && sb.from('instagram_posts').select('*').eq('visible', true).order('posted_at', { ascending: false }).limit(24)),
-  ]).then(function (r) {
-    var texts = r[0], settings = r[1], artists = r[2], events = r[3], posts = r[4];
+  withTimeout(window.ARCO.publico()).catch(function () { return {}; }).then(function (r) {
+    var texts = r.site_texts, settings = r.settings, artists = r.artists, events = r.events, posts = r.instagram_posts;
 
     if (texts) texts.forEach(function (t) { if (t.value) $$('[data-t="' + t.key + '"]').forEach(function (n) { n.textContent = t.value; }); });
     if (settings) { var S = {}; settings.forEach(function (x) { S[x.key] = x.value; }); applySettings(S); }
