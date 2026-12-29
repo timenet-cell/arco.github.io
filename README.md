@@ -12,7 +12,7 @@ Site estático + API em PHP/MySQL, tudo no alojamento de `arcoestudios.pt`. Prec
 
 1. Criar a base de dados MySQL no painel do alojamento.
 2. Carregar os ficheiros para a pasta pública (incluindo os `.htaccess` de `api/` e `ficheiros/`).
-3. Copiar `api/config.exemplo.php` para `api/config.php` e preencher. **Nunca pôr o `config.php` no GitHub.**
+3. Se o `wp-config.php` do WordPress anterior ainda estiver na pasta, saltar este passo: o instalador lê-o. Senão, copiar `api/config.exemplo.php` para `api/config.php` e preencher. **Nunca pôr o `config.php` no GitHub.**
 4. Abrir `/api/instalar.php`, criar o gestor e entrar em `/admin/`.
 
 Perdeu-se a password do gestor: abrir outra vez `/api/instalar.php` (pede a password da base de dados).
